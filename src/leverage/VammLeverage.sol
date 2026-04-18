@@ -58,7 +58,12 @@ import "./LeverageTiers.sol";
 ///   PriceOracle   → 外部指数价格 (资金费率锚定)
 ///   veREY         → 杠杆权限
 ///   清算罚金      → 保险基金
-contract VammLeverage is IReyVamm, UUPSUpgradeable, OwnableUpgradeable, ReentrancyGuard {
+contract VammLeverage is
+    IReyVamm,
+    UUPSUpgradeable,
+    OwnableUpgradeable,
+    ReentrancyGuard
+{
     using SafeERC20 for IERC20;
 
     // ============ 常量 ============
@@ -174,8 +179,10 @@ contract VammLeverage is IReyVamm, UUPSUpgradeable, OwnableUpgradeable, Reentran
         __Ownable_init(_owner);
 
         require(
-            _priceOracle != address(0) && _veREY != address(0) &&
-            _leverageTiers != address(0) && _feeCollector != address(0),
+            _priceOracle != address(0) &&
+                _veREY != address(0) &&
+                _leverageTiers != address(0) &&
+                _feeCollector != address(0),
             "VammLeverage: zero address"
         );
 
@@ -206,16 +213,17 @@ contract VammLeverage is IReyVamm, UUPSUpgradeable, OwnableUpgradeable, Reentran
         uint256 maxLeverage,
         uint256 maintenanceMarginRate
     ) external onlyOwner {
-        require(baseAsset != address(0) && quoteAsset != address(0),
-                "VammLeverage: zero address");
-        require(!markets[baseAsset].isActive,
-                "VammLeverage: market exists");
-        require(vBaseReserve > 0,
-                "VammLeverage: zero reserve");
-        require(maxLeverage > 0 && maxLeverage <= 20,
-                "VammLeverage: invalid leverage");
-        require(maintenanceMarginRate > 0,
-                "VammLeverage: zero MM rate");
+        require(
+            baseAsset != address(0) && quoteAsset != address(0),
+            "VammLeverage: zero address"
+        );
+        require(!markets[baseAsset].isActive, "VammLeverage: market exists");
+        require(vBaseReserve > 0, "VammLeverage: zero reserve");
+        require(
+            maxLeverage > 0 && maxLeverage <= 20,
+            "VammLeverage: invalid leverage"
+        );
+        require(maintenanceMarginRate > 0, "VammLeverage: zero MM rate");
 
         // 从预言机获取当前价格
         uint256 indexPrice = priceOracle.getPrice(baseAsset);
@@ -247,7 +255,13 @@ contract VammLeverage is IReyVamm, UUPSUpgradeable, OwnableUpgradeable, Reentran
 
         registeredMarkets.push(baseAsset);
 
-        emit MarketCreated(baseAsset, quoteAsset, vBaseReserve, vQuoteReserve, k);
+        emit MarketCreated(
+            baseAsset,
+            quoteAsset,
+            vBaseReserve,
+            vQuoteReserve,
+            k
+        );
     }
 
     // ============ 头寸操作 ============
@@ -273,16 +287,24 @@ contract VammLeverage is IReyVamm, UUPSUpgradeable, OwnableUpgradeable, Reentran
         VammMarket storage mkt = markets[market];
         require(mkt.isActive, "VammLeverage: market not active");
         require(marginAmount > 0, "VammLeverage: zero margin");
-        require(leverage >= PRECISION && leverage <= mkt.maxLeverage * PRECISION,
-                "VammLeverage: invalid leverage");
+        require(
+            leverage >= PRECISION && leverage <= mkt.maxLeverage * PRECISION,
+            "VammLeverage: invalid leverage"
+        );
 
         // 2. 检查 veREY 杠杆等级
         uint256 maxLevAllowed = leverageTiers.getMaxLeverage(msg.sender);
-        require(leverage <= maxLevAllowed,
-                "VammLeverage: leverage exceeds veREY tier limit");
+        require(
+            leverage <= maxLevAllowed,
+            "VammLeverage: leverage exceeds veREY tier limit"
+        );
 
         // 3. 收取保证金
-        IERC20(marginAsset).safeTransferFrom(msg.sender, address(this), marginAmount);
+        IERC20(marginAsset).safeTransferFrom(
+            msg.sender,
+            address(this),
+            marginAmount
+        );
 
         // 4. 更新指数价格
         _updateIndexPrice(market);
@@ -334,8 +356,14 @@ contract VammLeverage is IReyVamm, UUPSUpgradeable, OwnableUpgradeable, Reentran
         _updateMarkPrice(market);
 
         emit PositionOpened(
-            positionId, msg.sender, market, side,
-            size, entryPrice, effectiveMargin, leverage
+            positionId,
+            msg.sender,
+            market,
+            side,
+            size,
+            entryPrice,
+            effectiveMargin,
+            leverage
         );
     }
 
@@ -348,9 +376,14 @@ contract VammLeverage is IReyVamm, UUPSUpgradeable, OwnableUpgradeable, Reentran
     ///   5. 结算资金费用
     ///   6. 收取平仓手续费
     ///   7. 退还保证金 + 盈亏
-    function closePosition(uint256 positionId) external override nonReentrant returns (int256 pnl) {
+    function closePosition(
+        uint256 positionId
+    ) external override nonReentrant returns (int256 pnl) {
         VammPosition storage pos = positions[positionId];
-        require(pos.status == VammPositionStatus.Open, "VammLeverage: not open");
+        require(
+            pos.status == VammPositionStatus.Open,
+            "VammLeverage: not open"
+        );
         require(pos.trader == msg.sender, "VammLeverage: not trader");
 
         VammMarket storage mkt = markets[pos.market];
@@ -362,7 +395,12 @@ contract VammLeverage is IReyVamm, UUPSUpgradeable, OwnableUpgradeable, Reentran
         uint256 exitPrice = _closeVammPosition(mkt, pos.side, pos.size);
 
         // 3. 计算盈亏
-        int256 rawPnL = _calculatePnL(pos.side, pos.size, pos.entryPrice, exitPrice);
+        int256 rawPnL = _calculatePnL(
+            pos.side,
+            pos.size,
+            pos.entryPrice,
+            exitPrice
+        );
 
         // 4. 结算资金费用
         int256 fundingCost = _calculateFundingCost(pos, mkt);
@@ -379,21 +417,29 @@ contract VammLeverage is IReyVamm, UUPSUpgradeable, OwnableUpgradeable, Reentran
         // 7. 结算金额
         int256 finalMargin = int256(pos.margin) + pnl - int256(tradingFee);
         if (finalMargin > 0) {
-            IERC20(pos.marginAsset).safeTransfer(msg.sender, uint256(finalMargin));
+            IERC20(pos.marginAsset).safeTransfer(
+                msg.sender,
+                uint256(finalMargin)
+            );
         }
 
         // 手续费转入
-        if (tradingFee > 0 && IERC20(pos.marginAsset).balanceOf(address(this)) >= tradingFee) {
+        if (
+            tradingFee > 0 &&
+            IERC20(pos.marginAsset).balanceOf(address(this)) >= tradingFee
+        ) {
             IERC20(pos.marginAsset).safeTransfer(feeCollector, tradingFee);
         }
 
         // 8. 更新未平仓量
         if (pos.side == Side.Long) {
             mkt.longOpenInterest = mkt.longOpenInterest > pos.size
-                ? mkt.longOpenInterest - pos.size : 0;
+                ? mkt.longOpenInterest - pos.size
+                : 0;
         } else {
             mkt.shortOpenInterest = mkt.shortOpenInterest > pos.size
-                ? mkt.shortOpenInterest - pos.size : 0;
+                ? mkt.shortOpenInterest - pos.size
+                : 0;
         }
 
         // 9. 更新标记价格
@@ -403,32 +449,54 @@ contract VammLeverage is IReyVamm, UUPSUpgradeable, OwnableUpgradeable, Reentran
     }
 
     /// @inheritdoc IReyVamm
-    function addMargin(uint256 positionId, uint256 amount) external override nonReentrant {
+    function addMargin(
+        uint256 positionId,
+        uint256 amount
+    ) external override nonReentrant {
         VammPosition storage pos = positions[positionId];
-        require(pos.status == VammPositionStatus.Open, "VammLeverage: not open");
+        require(
+            pos.status == VammPositionStatus.Open,
+            "VammLeverage: not open"
+        );
         require(pos.trader == msg.sender, "VammLeverage: not trader");
         require(amount > 0, "VammLeverage: zero amount");
 
-        IERC20(pos.marginAsset).safeTransferFrom(msg.sender, address(this), amount);
+        IERC20(pos.marginAsset).safeTransferFrom(
+            msg.sender,
+            address(this),
+            amount
+        );
         pos.margin += amount;
 
         emit MarginAdded(positionId, amount);
     }
 
     /// @inheritdoc IReyVamm
-    function removeMargin(uint256 positionId, uint256 amount) external override nonReentrant {
+    function removeMargin(
+        uint256 positionId,
+        uint256 amount
+    ) external override nonReentrant {
         VammPosition storage pos = positions[positionId];
-        require(pos.status == VammPositionStatus.Open, "VammLeverage: not open");
+        require(
+            pos.status == VammPositionStatus.Open,
+            "VammLeverage: not open"
+        );
         require(pos.trader == msg.sender, "VammLeverage: not trader");
-        require(amount > 0 && amount < pos.margin, "VammLeverage: invalid amount");
+        require(
+            amount > 0 && amount < pos.margin,
+            "VammLeverage: invalid amount"
+        );
 
         VammMarket memory mkt = markets[pos.market];
 
         // 确保减少后不低于维持保证金
         uint256 notional = (pos.size * mkt.markPrice) / PRICE_PRECISION;
-        uint256 minMargin = (notional * mkt.maintenanceMarginRate) / BASIS_POINTS;
-        require(pos.margin - amount >= minMargin,
-                "VammLeverage: below maintenance margin");
+        uint256 minMargin = (notional * mkt.maintenanceMarginRate) /
+            BASIS_POINTS;
+        require(
+            pos.margin - amount >= minMargin,
+            "VammLeverage: below maintenance margin"
+        );
 
         pos.margin -= amount;
         IERC20(pos.marginAsset).safeTransfer(msg.sender, amount);
@@ -446,7 +514,10 @@ contract VammLeverage is IReyVamm, UUPSUpgradeable, OwnableUpgradeable, Reentran
     ///   6. 退还用户剩余保证金 (如果有)
     function liquidate(uint256 positionId) external override nonReentrant {
         VammPosition storage pos = positions[positionId];
-        require(pos.status == VammPositionStatus.Open, "VammLeverage: not open");
+        require(
+            pos.status == VammPositionStatus.Open,
+            "VammLeverage: not open"
+        );
 
         VammMarket storage mkt = markets[pos.market];
         _updateIndexPrice(pos.market);
@@ -458,13 +529,19 @@ contract VammLeverage is IReyVamm, UUPSUpgradeable, OwnableUpgradeable, Reentran
         uint256 exitPrice = _closeVammPosition(mkt, pos.side, pos.size);
 
         // 计算盈亏
-        int256 rawPnL = _calculatePnL(pos.side, pos.size, pos.entryPrice, exitPrice);
+        int256 rawPnL = _calculatePnL(
+            pos.side,
+            pos.size,
+            pos.entryPrice,
+            exitPrice
+        );
         int256 fundingCost = _calculateFundingCost(pos, mkt);
 
         // 清算罚金
         uint256 notional = (pos.size * mkt.markPrice) / PRICE_PRECISION;
         uint256 penalty = (notional * LIQUIDATION_PENALTY) / BASIS_POINTS;
-        uint256 liquidatorReward = (penalty * LIQUIDATOR_REWARD_RATE) / BASIS_POINTS;
+        uint256 liquidatorReward = (penalty * LIQUIDATOR_REWARD_RATE) /
+            BASIS_POINTS;
         uint256 insurancePortion = penalty - liquidatorReward;
 
         // 更新头寸状态
@@ -472,8 +549,10 @@ contract VammLeverage is IReyVamm, UUPSUpgradeable, OwnableUpgradeable, Reentran
         pos.realisedPnL = rawPnL - fundingCost - int256(penalty);
 
         // 支付清算者奖励
-        if (liquidatorReward > 0 &&
-            IERC20(pos.marginAsset).balanceOf(address(this)) >= liquidatorReward) {
+        if (
+            liquidatorReward > 0 &&
+            IERC20(pos.marginAsset).balanceOf(address(this)) >= liquidatorReward
+        ) {
             IERC20(pos.marginAsset).safeTransfer(msg.sender, liquidatorReward);
         }
 
@@ -481,23 +560,37 @@ contract VammLeverage is IReyVamm, UUPSUpgradeable, OwnableUpgradeable, Reentran
         insuranceFund[pos.marginAsset] += insurancePortion;
 
         // 退还用户剩余保证金
-        int256 remaining = int256(pos.margin) + rawPnL - fundingCost - int256(penalty);
+        int256 remaining = int256(pos.margin) +
+            rawPnL -
+            fundingCost -
+            int256(penalty);
         if (remaining > 0) {
-            IERC20(pos.marginAsset).safeTransfer(pos.trader, uint256(remaining));
+            IERC20(pos.marginAsset).safeTransfer(
+                pos.trader,
+                uint256(remaining)
+            );
         }
 
         // 更新未平仓量
         if (pos.side == Side.Long) {
             mkt.longOpenInterest = mkt.longOpenInterest > pos.size
-                ? mkt.longOpenInterest - pos.size : 0;
+                ? mkt.longOpenInterest - pos.size
+                : 0;
         } else {
             mkt.shortOpenInterest = mkt.shortOpenInterest > pos.size
-                ? mkt.shortOpenInterest - pos.size : 0;
+                ? mkt.shortOpenInterest - pos.size
+                : 0;
         }
 
         _updateMarkPrice(pos.market);
 
-        emit PositionLiquidated(positionId, pos.trader, msg.sender, penalty, liquidatorReward);
+        emit PositionLiquidated(
+            positionId,
+            pos.trader,
+            msg.sender,
+            penalty,
+            liquidatorReward
+        );
     }
 
     // ============ 资金费率 ============
@@ -544,17 +637,23 @@ contract VammLeverage is IReyVamm, UUPSUpgradeable, OwnableUpgradeable, Reentran
     // ============ 查询 ============
 
     /// @inheritdoc IReyVamm
-    function getPosition(uint256 positionId) external view override returns (VammPosition memory) {
+    function getPosition(
+        uint256 positionId
+    ) external view override returns (VammPosition memory) {
         return positions[positionId];
     }
 
     /// @inheritdoc IReyVamm
-    function getUserPositions(address user) external view override returns (uint256[] memory) {
+    function getUserPositions(
+        address user
+    ) external view override returns (uint256[] memory) {
         return userPositions[user];
     }
 
     /// @inheritdoc IReyVamm
-    function getMarket(address baseAsset) external view override returns (VammMarket memory) {
+    function getMarket(
+        address baseAsset
+    ) external view override returns (VammMarket memory) {
         return markets[baseAsset];
     }
 
@@ -562,23 +661,38 @@ contract VammLeverage is IReyVamm, UUPSUpgradeable, OwnableUpgradeable, Reentran
     /// @dev 使用 indexPrice (预言机价格) 计算未实现盈亏
     ///      因为 markPrice 是 VAMM 内部价格, 仅在有交易时变化
     ///      而 indexPrice 反映真实市场价格, 用于计算实际敞口盈亏
-    function getUnrealisedPnL(uint256 positionId) external view override returns (int256) {
+    function getUnrealisedPnL(
+        uint256 positionId
+    ) external view override returns (int256) {
         VammPosition memory pos = positions[positionId];
         if (pos.status != VammPositionStatus.Open) return pos.realisedPnL;
 
         // 使用预言机实时价格
         uint256 currentIndexPrice = priceOracle.getPrice(pos.market);
-        return _calculatePnL(pos.side, pos.size, pos.entryPrice, currentIndexPrice);
+        return
+            _calculatePnL(
+                pos.side,
+                pos.size,
+                pos.entryPrice,
+                currentIndexPrice
+            );
     }
 
     /// @inheritdoc IReyVamm
     /// @dev 使用 indexPrice 计算保证金率
-    function getMarginRatio(uint256 positionId) external view override returns (uint256) {
+    function getMarginRatio(
+        uint256 positionId
+    ) external view override returns (uint256) {
         VammPosition memory pos = positions[positionId];
         if (pos.status != VammPositionStatus.Open) return 0;
 
         uint256 currentIndexPrice = priceOracle.getPrice(pos.market);
-        int256 pnl = _calculatePnL(pos.side, pos.size, pos.entryPrice, currentIndexPrice);
+        int256 pnl = _calculatePnL(
+            pos.side,
+            pos.size,
+            pos.entryPrice,
+            currentIndexPrice
+        );
         int256 effectiveMargin = int256(pos.margin) + pnl;
 
         if (effectiveMargin <= 0) return 0;
@@ -591,7 +705,9 @@ contract VammLeverage is IReyVamm, UUPSUpgradeable, OwnableUpgradeable, Reentran
 
     /// @inheritdoc IReyVamm
     /// @dev 使用预言机实时 indexPrice 判断是否可清算
-    function isLiquidatable(uint256 positionId) external view override returns (bool) {
+    function isLiquidatable(
+        uint256 positionId
+    ) external view override returns (bool) {
         VammPosition memory pos = positions[positionId];
         if (pos.status != VammPositionStatus.Open) return false;
         VammMarket memory mkt = markets[pos.market];
@@ -606,7 +722,9 @@ contract VammLeverage is IReyVamm, UUPSUpgradeable, OwnableUpgradeable, Reentran
     }
 
     /// @notice 获取保险基金余额
-    function getInsuranceFundBalance(address asset) external view returns (uint256) {
+    function getInsuranceFundBalance(
+        address asset
+    ) external view returns (uint256) {
         return insuranceFund[asset];
     }
 
@@ -712,7 +830,9 @@ contract VammLeverage is IReyVamm, UUPSUpgradeable, OwnableUpgradeable, Reentran
     function _updateMarkPrice(address market) internal {
         VammMarket storage mkt = markets[market];
         if (mkt.vBaseReserve > 0) {
-            mkt.markPrice = (mkt.vQuoteReserve * PRICE_PRECISION) / mkt.vBaseReserve;
+            mkt.markPrice =
+                (mkt.vQuoteReserve * PRICE_PRECISION) /
+                mkt.vBaseReserve;
         }
     }
 
@@ -731,9 +851,13 @@ contract VammLeverage is IReyVamm, UUPSUpgradeable, OwnableUpgradeable, Reentran
         if (entryPrice == 0) return 0;
 
         if (side == Side.Long) {
-            pnl = (int256(exitPrice) - int256(entryPrice)) * int256(size) / int256(PRICE_PRECISION);
+            pnl =
+                ((int256(exitPrice) - int256(entryPrice)) * int256(size)) /
+                int256(PRICE_PRECISION);
         } else {
-            pnl = (int256(entryPrice) - int256(exitPrice)) * int256(size) / int256(PRICE_PRECISION);
+            pnl =
+                ((int256(entryPrice) - int256(exitPrice)) * int256(size)) /
+                int256(PRICE_PRECISION);
         }
     }
 
@@ -784,13 +908,19 @@ contract VammLeverage is IReyVamm, UUPSUpgradeable, OwnableUpgradeable, Reentran
         VammMarket memory mkt
     ) internal pure returns (bool) {
         // 使用 indexPrice 计算 PnL (真实市场敞口)
-        int256 pnl = _calculatePnL(pos.side, pos.size, pos.entryPrice, mkt.indexPrice);
+        int256 pnl = _calculatePnL(
+            pos.side,
+            pos.size,
+            pos.entryPrice,
+            mkt.indexPrice
+        );
         int256 effectiveMargin = int256(pos.margin) + pnl;
 
         if (effectiveMargin <= 0) return true;
 
         uint256 notional = (pos.size * mkt.indexPrice) / PRICE_PRECISION;
-        uint256 maintenanceMargin = (notional * mkt.maintenanceMarginRate) / BASIS_POINTS;
+        uint256 maintenanceMargin = (notional * mkt.maintenanceMarginRate) /
+            BASIS_POINTS;
 
         return uint256(effectiveMargin) < maintenanceMargin;
     }

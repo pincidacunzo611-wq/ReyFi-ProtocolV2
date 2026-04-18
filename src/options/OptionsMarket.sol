@@ -117,6 +117,15 @@ contract OptionsMarket is IReyOptions, UUPSUpgradeable, OwnableUpgradeable, Reen
     );
     event OptionExercised(uint256 indexed optionId, address indexed exerciser, uint256 payout);
     event OptionSettled(uint256 indexed optionId);
+    /// @notice 买方成功匹配卖方挂单
+    event OptionFilled(
+        uint256 indexed optionId,
+        address indexed buyer,
+        address indexed writer,
+        uint256 premium
+    );
+    /// @notice 卖方撤销未成交挂单
+    event OptionCancelled(uint256 indexed optionId, address indexed writer, uint256 collateralReturned);
     event PoolCreated(address indexed underlying, address indexed quoteAsset);
     event PricingModelUpdated(address indexed oldModel, address indexed newModel);
     event ImpliedVolatilityUpdated(address indexed underlying, address indexed quoteAsset, uint256 newIV);
@@ -353,6 +362,113 @@ contract OptionsMarket is IReyOptions, UUPSUpgradeable, OwnableUpgradeable, Reen
         pools[key].totalCollateral += collateral;
 
         emit OptionWritten(optionId, msg.sender, optionType, underlying, strikePrice, expiry, amount, collateral);
+    }
+
+    /// @inheritdoc IReyOptions
+    /// @dev 买方匹配卖方挂单流程:
+    ///   1. 校验期权存在、状态为 Active、尚未匹配 (buyer == address(0))
+    ///   2. 检查期权未到期
+    ///   3. 通过 OptionsPricing 计算当前权利金 (含 veREY 折扣)
+    ///   4. 从买方转入权利金, 直接转给卖方 (writer)
+    ///      注: 协议费从权利金中扣除后转入 feeCollector
+    ///   5. 更新期权记录: buyer = msg.sender, premium = premium
+    function fillOption(uint256 optionId)
+        external
+        override
+        nonReentrant
+        returns (uint256 premium)
+    {
+        Option storage opt = options[optionId];
+
+        // ── 校验 ──────────────────────────────────────────────
+        require(opt.state == OptionState.Active, "OptionsMarket: not active");
+        require(opt.buyer == address(0),         "OptionsMarket: already filled");
+        require(opt.writer != address(this),     "OptionsMarket: protocol order, use buyOption");
+        require(block.timestamp < opt.expiry,    "OptionsMarket: expired");
+        require(msg.sender != opt.writer,        "OptionsMarket: writer cannot fill own order");
+        require(!riskEngine.isModulePaused(address(this)), "OptionsMarket: paused");
+
+        // ── 计算当前权利金 ─────────────────────────────────────
+        uint256 spotPrice    = priceOracle.getPrice(opt.underlying);
+        uint256 timeToExpiry = opt.expiry - block.timestamp;
+        uint256 veREYBal     = veREY.balanceOf(msg.sender);
+
+        bytes32 key = _poolKey(opt.underlying, opt.quoteAsset);
+        uint256 iv  = pools[key].isActive ? pools[key].impliedVolatility : 0.5e18;
+
+        premium = pricingModel.calculatePremium(
+            opt.optionType == OptionType.Call,
+            spotPrice,
+            opt.strikePrice,
+            timeToExpiry,
+            iv,
+            opt.amount,
+            veREYBal
+        );
+        require(premium > 0, "OptionsMarket: zero premium");
+
+        // ── 收取权利金并分配 ──────────────────────────────────
+        // 协议费: 从权利金中扣除, 剩余净额转给 writer
+        uint256 protocolFee = (premium * protocolFeeRate) / BASIS_POINTS;
+        uint256 netToWriter = premium - protocolFee;
+
+        // 买方需支付全额 premium (不含额外手续费, 协议费从权利金中抽取)
+        IERC20(opt.quoteAsset).safeTransferFrom(msg.sender, address(this), premium);
+
+        if (protocolFee > 0) {
+            IERC20(opt.quoteAsset).safeTransfer(feeCollector, protocolFee);
+        }
+        if (netToWriter > 0) {
+            IERC20(opt.quoteAsset).safeTransfer(opt.writer, netToWriter);
+        }
+
+        // ── 更新期权记录 ───────────────────────────────────────
+        opt.buyer   = msg.sender;
+        opt.premium = premium;
+
+        userOptions[msg.sender].push(optionId);
+
+        emit OptionFilled(optionId, msg.sender, opt.writer, premium);
+    }
+
+    /// @inheritdoc IReyOptions
+    /// @dev 卖方撤单流程:
+    ///   1. 校验调用者为 writer, 期权未被匹配 (buyer == address(0))
+    ///   2. 将状态置为 Expired (使其无法再被匹配/行权)
+    ///   3. 退还全部保证金给 writer
+    ///   4. 更新池数据
+    function cancelOption(uint256 optionId) external override nonReentrant {
+        Option storage opt = options[optionId];
+
+        // ── 校验 ──────────────────────────────────────────────
+        require(opt.writer == msg.sender,        "OptionsMarket: not writer");
+        require(opt.state == OptionState.Active, "OptionsMarket: not active");
+        require(opt.buyer == address(0),         "OptionsMarket: already filled");
+
+        // ── 更新状态 ───────────────────────────────────────────
+        opt.state = OptionState.Expired;
+
+        // ── 退还保证金 ─────────────────────────────────────────
+        uint256 collateralToReturn = opt.collateral;
+        if (collateralToReturn > 0) {
+            opt.collateral = 0;
+            address collateralAsset = (opt.optionType == OptionType.Call)
+                ? opt.underlying
+                : opt.quoteAsset;
+            IERC20(collateralAsset).safeTransfer(msg.sender, collateralToReturn);
+        }
+
+        // ── 更新池数据 ─────────────────────────────────────────
+        bytes32 key = _poolKey(opt.underlying, opt.quoteAsset);
+        OptionPool storage pool = pools[key];
+        if (pool.totalOpenInterest >= opt.amount) {
+            pool.totalOpenInterest -= opt.amount;
+        }
+        if (pool.totalCollateral >= collateralToReturn) {
+            pool.totalCollateral -= collateralToReturn;
+        }
+
+        emit OptionCancelled(optionId, msg.sender, collateralToReturn);
     }
 
     /// @inheritdoc IReyOptions

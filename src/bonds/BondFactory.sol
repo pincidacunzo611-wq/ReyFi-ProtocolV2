@@ -264,10 +264,8 @@ contract BondFactory is IReyBonds, UUPSUpgradeable, OwnableUpgradeable, Reentran
             isRedeemed: false
         });
 
-        // 协议债券: 资金分配到 POL/金库/安全基金
-        if (series.tier == BondTier.Protocol) {
-            _distributeProtocolBondFunds(series.underlying, amount);
-        }
+        // 根据债券类型分配资金
+        _distributeFunds(series.tier, series.underlying, amount);
 
         emit BondPurchased(bondId, seriesId, msg.sender, amount, maturityDate);
     }
@@ -305,9 +303,54 @@ contract BondFactory is IReyBonds, UUPSUpgradeable, OwnableUpgradeable, Reentran
         emit BondRedeemed(bondId, msg.sender, payout);
     }
 
-    // ============ 协议债券资金分配 ============
+    // ============ 资金分配 ============
 
-    /// @dev 协议债券收入按比例分配:
+    event StableBondFundsReserved(address indexed token, uint256 amount);
+    event GrowthBondFundsInvested(address indexed token, uint256 amount, address indexed treasury);
+    event LPBondFundsDeployed(address indexed token, uint256 amount, address indexed polManager);
+    event ProtocolBondFundsDistributed(
+        address indexed token,
+        uint256 polAmount,
+        uint256 treasuryAmount,
+        uint256 safetyAmount
+    );
+
+    /// @dev 根据债券类型路由资金到对应的分配策略
+    /// @param tier       债券类型
+    /// @param token      底层资产地址
+    /// @param amount     资金总量
+    function _distributeFunds(BondTier tier, address token, uint256 amount) internal {
+        if (tier == BondTier.Stable) {
+            _distributeStableBondFunds(token, amount);
+        } else if (tier == BondTier.Growth) {
+            _distributeGrowthBondFunds(token, amount);
+        } else if (tier == BondTier.Protocol) {
+            _distributeProtocolBondFunds(token, amount);
+        } else if (tier == BondTier.LP) {
+            _distributeLPBondFunds(token, amount);
+        }
+    }
+
+    /// @dev 稳定债券: 资金留在 BondFactory 合约内作为赎回储备
+    ///      不做外部转移 — 到期时直接从合约余额支付本金 + 利息
+    ///      适用于低风险、短期(1-3月)、低收益(3-5% APY)
+    ///      利息来源: 协议其他收入补贴 (由 DAO 治理确保偿付能力)
+    function _distributeStableBondFunds(address token, uint256 amount) internal {
+        // 资金已在 purchaseBond 中 safeTransferFrom 到本合约
+        // 无需再转移, 留在合约内作为即时赎回储备
+        emit StableBondFundsReserved(token, amount);
+    }
+
+    /// @dev 增长债券: 资金全额转入金库进行主动策略投资
+    ///      金库通过 DeFi 策略(借贷/流动性挖矿/结构化产品)产生收益
+    ///      到期收益来自策略回报，适用于中长期(3-12月)、中等收益(5-12% APY)
+    ///      ⚠️ 赎回时需确保金库有足够流动性偿付
+    function _distributeGrowthBondFunds(address token, uint256 amount) internal {
+        IERC20(token).safeTransfer(treasury, amount);
+        emit GrowthBondFundsInvested(token, amount, treasury);
+    }
+
+    /// @dev 协议债券: 资金按比例分配到 POL/金库/安全基金
     ///      50% → POL (添加 REY/stablecoin LP, 协议拥有的流动性)
     ///      30% → 金库策略投资
     ///      20% → 安全基金
@@ -325,6 +368,19 @@ contract BondFactory is IReyBonds, UUPSUpgradeable, OwnableUpgradeable, Reentran
         if (safetyAmount > 0) {
             IERC20(token).safeTransfer(safetyFund, safetyAmount);
         }
+
+        emit ProtocolBondFundsDistributed(token, polAmount, treasuryAmount, safetyAmount);
+    }
+
+    /// @dev LP 债券: 资金转入 POL 管理合约用于组建 LP
+    ///      POL Manager 负责:
+    ///        1. 将资金与 REY 配对添加 LP
+    ///        2. 质押 LP 到 LiquidityMining 赚取挖矿奖励
+    ///        3. 收集手续费并复投
+    ///      到期时从 LP 手续费收入支付利息 (8-15% APY)
+    function _distributeLPBondFunds(address token, uint256 amount) internal {
+        IERC20(token).safeTransfer(polManager, amount);
+        emit LPBondFundsDeployed(token, amount, polManager);
     }
 
     // ============ 查询操作 ============

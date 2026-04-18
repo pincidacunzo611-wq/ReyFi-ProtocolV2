@@ -76,7 +76,11 @@ contract VammDeltaNeutralStrategy is ReentrancyGuard {
     event Deposited(uint256 amount, uint256 positionId, IReyVamm.Side side);
     event Withdrawn(uint256 amount);
     event Harvested(uint256 gain, uint256 loss);
-    event PositionRebalanced(uint256 oldPositionId, uint256 newPositionId, IReyVamm.Side newSide);
+    event PositionRebalanced(
+        uint256 oldPositionId,
+        uint256 newPositionId,
+        IReyVamm.Side newSide
+    );
 
     // ============ 修饰符 ============
 
@@ -100,9 +104,11 @@ contract VammDeltaNeutralStrategy is ReentrancyGuard {
         address _targetMarket
     ) {
         require(
-            _asset != address(0) && _vault != address(0) &&
-            _vammLeverage != address(0) && _priceOracle != address(0) &&
-            _targetMarket != address(0),
+            _asset != address(0) &&
+                _vault != address(0) &&
+                _vammLeverage != address(0) &&
+                _priceOracle != address(0) &&
+                _targetMarket != address(0),
             "VammDeltaNeutralStrategy: zero address"
         );
 
@@ -159,7 +165,9 @@ contract VammDeltaNeutralStrategy is ReentrancyGuard {
     /// @notice 回收资金: 平仓并返还金库
     /// @param amount 需要返还的数量
     /// @return actualAmount 实际返还数量
-    function withdraw(uint256 amount) external onlyVault nonReentrant returns (uint256 actualAmount) {
+    function withdraw(
+        uint256 amount
+    ) external onlyVault nonReentrant returns (uint256 actualAmount) {
         // 先检查闲置资金
         uint256 idle = underlyingAsset.balanceOf(address(this));
         if (idle >= amount) {
@@ -191,7 +199,11 @@ contract VammDeltaNeutralStrategy is ReentrancyGuard {
     /// @dev 检查头寸当前价值是否超过 totalDeposited
     /// @return gain 收益
     /// @return loss 亏损
-    function harvest() external nonReentrant returns (uint256 gain, uint256 loss) {
+    function harvest()
+        external
+        nonReentrant
+        returns (uint256 gain, uint256 loss)
+    {
         uint256 currentValue = _estimateCurrentValue();
 
         if (currentValue > totalDeposited) {
@@ -209,7 +221,9 @@ contract VammDeltaNeutralStrategy is ReentrancyGuard {
         if (currentPositionId == 0 || !isDeployed) return;
 
         IReyVamm.Side optimalSide = _determineOptimalSide();
-        IReyVamm.VammPosition memory pos = vammLeverage.getPosition(currentPositionId);
+        IReyVamm.VammPosition memory pos = vammLeverage.getPosition(
+            currentPositionId
+        );
 
         // 如果当前方向已经是最优方向, 无需操作
         if (pos.side == optimalSide) return;
@@ -253,7 +267,9 @@ contract VammDeltaNeutralStrategy is ReentrancyGuard {
     /// @notice 当前持仓方向
     function currentSide() external view returns (IReyVamm.Side) {
         if (currentPositionId == 0) return IReyVamm.Side.Long; // 默认
-        IReyVamm.VammPosition memory pos = vammLeverage.getPosition(currentPositionId);
+        IReyVamm.VammPosition memory pos = vammLeverage.getPosition(
+            currentPositionId
+        );
         return pos.side;
     }
 
@@ -293,7 +309,9 @@ contract VammDeltaNeutralStrategy is ReentrancyGuard {
             return idle;
         }
 
-        IReyVamm.VammPosition memory pos = vammLeverage.getPosition(currentPositionId);
+        IReyVamm.VammPosition memory pos = vammLeverage.getPosition(
+            currentPositionId
+        );
         if (pos.status != IReyVamm.VammPositionStatus.Open) {
             return idle;
         }

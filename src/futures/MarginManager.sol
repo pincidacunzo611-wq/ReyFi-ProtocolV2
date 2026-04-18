@@ -48,26 +48,26 @@ contract MarginManager is UUPSUpgradeable, OwnableUpgradeable, ReentrancyGuard {
 
     /// @notice 保证金类型
     enum MarginType {
-        Raw,     // 原始资产 (USDC, WETH)
-        RToken,  // rToken (rUSDC, rETH) — 生息!
-        LPToken  // LP Token
+        Raw, // 原始资产 (USDC, WETH)
+        RToken, // rToken (rUSDC, rETH) — 生息!
+        LPToken // LP Token
     }
 
     /// @notice 用户保证金账户
     struct MarginAccount {
-        address asset;          // 保证金资产地址
-        MarginType marginType;  // 保证金类型
-        uint256 balance;        // 保证金余额
-        uint256 lockedAmount;   // 已锁定 (被头寸占用)
-        uint256 depositTime;    // 最后存入时间
+        address asset; // 保证金资产地址
+        MarginType marginType; // 保证金类型
+        uint256 balance; // 保证金余额
+        uint256 lockedAmount; // 已锁定 (被头寸占用)
+        uint256 depositTime; // 最后存入时间
     }
 
     /// @notice 支持的保证金资产配置
     struct MarginAssetConfig {
-        bool isSupported;       // 是否支持
-        MarginType marginType;  // 保证金类型
-        uint256 discountRate;   // 折扣率 (基点, 10000 = 100%)
-        address underlyingAsset;// 底层资产 (rToken → 底层, 其他 → 自身)
+        bool isSupported; // 是否支持
+        MarginType marginType; // 保证金类型
+        uint256 discountRate; // 折扣率 (基点, 10000 = 100%)
+        address underlyingAsset; // 底层资产 (rToken → 底层, 其他 → 自身)
     }
 
     // ============ 状态变量 ============
@@ -96,18 +96,42 @@ contract MarginManager is UUPSUpgradeable, OwnableUpgradeable, ReentrancyGuard {
 
     // ============ 事件 ============
 
-    event MarginDeposited(address indexed user, address indexed asset, uint256 amount, MarginType marginType);
-    event MarginWithdrawn(address indexed user, address indexed asset, uint256 amount);
-    event MarginLocked(address indexed user, address indexed asset, uint256 amount);
-    event MarginUnlocked(address indexed user, address indexed asset, uint256 amount);
-    event MarginAssetConfigured(address indexed asset, MarginType marginType, uint256 discountRate);
+    event MarginDeposited(
+        address indexed user,
+        address indexed asset,
+        uint256 amount,
+        MarginType marginType
+    );
+    event MarginWithdrawn(
+        address indexed user,
+        address indexed asset,
+        uint256 amount
+    );
+    event MarginLocked(
+        address indexed user,
+        address indexed asset,
+        uint256 amount
+    );
+    event MarginUnlocked(
+        address indexed user,
+        address indexed asset,
+        uint256 amount
+    );
+    event MarginAssetConfigured(
+        address indexed asset,
+        MarginType marginType,
+        uint256 discountRate
+    );
     event InsuranceFundDeposited(address indexed asset, uint256 amount);
     event InsuranceFundWithdrawn(address indexed asset, uint256 amount);
 
     // ============ 修饰符 ============
 
     modifier onlyPerpetualMarket() {
-        require(msg.sender == perpetualMarket, "MarginManager: only PerpetualMarket");
+        require(
+            msg.sender == perpetualMarket,
+            "MarginManager: only PerpetualMarket"
+        );
         _;
     }
 
@@ -137,8 +161,10 @@ contract MarginManager is UUPSUpgradeable, OwnableUpgradeable, ReentrancyGuard {
         __Ownable_init(_owner);
 
         require(
-            _lendingPool != address(0) && _priceOracle != address(0) &&
-            _veREY != address(0) && _perpetualMarket != address(0),
+            _lendingPool != address(0) &&
+                _priceOracle != address(0) &&
+                _veREY != address(0) &&
+                _perpetualMarket != address(0),
             "MarginManager: zero address"
         );
 
@@ -162,7 +188,10 @@ contract MarginManager is UUPSUpgradeable, OwnableUpgradeable, ReentrancyGuard {
         address underlyingAsset
     ) external onlyOwner {
         require(asset != address(0), "MarginManager: zero address");
-        require(discountRate > 0 && discountRate <= BASIS_POINTS, "MarginManager: invalid discount");
+        require(
+            discountRate > 0 && discountRate <= BASIS_POINTS,
+            "MarginManager: invalid discount"
+        );
 
         marginAssets[asset] = MarginAssetConfig({
             isSupported: true,
@@ -209,7 +238,10 @@ contract MarginManager is UUPSUpgradeable, OwnableUpgradeable, ReentrancyGuard {
 
         MarginAccount storage account = marginAccounts[msg.sender][asset];
         uint256 available = account.balance - account.lockedAmount;
-        require(amount <= available, "MarginManager: insufficient available margin");
+        require(
+            amount <= available,
+            "MarginManager: insufficient available margin"
+        );
 
         account.balance -= amount;
         IERC20(asset).safeTransfer(msg.sender, amount);
@@ -222,10 +254,17 @@ contract MarginManager is UUPSUpgradeable, OwnableUpgradeable, ReentrancyGuard {
     /// @param user   用户地址
     /// @param asset  保证金资产
     /// @param amount 锁定数量
-    function lock(address user, address asset, uint256 amount) external onlyPerpetualMarket {
+    function lock(
+        address user,
+        address asset,
+        uint256 amount
+    ) external onlyPerpetualMarket {
         MarginAccount storage account = marginAccounts[user][asset];
         uint256 available = account.balance - account.lockedAmount;
-        require(amount <= available, "MarginManager: insufficient margin to lock");
+        require(
+            amount <= available,
+            "MarginManager: insufficient margin to lock"
+        );
 
         account.lockedAmount += amount;
         emit MarginLocked(user, asset, amount);
@@ -236,9 +275,16 @@ contract MarginManager is UUPSUpgradeable, OwnableUpgradeable, ReentrancyGuard {
     /// @param user   用户地址
     /// @param asset  保证金资产
     /// @param amount 解锁数量
-    function unlock(address user, address asset, uint256 amount) external onlyPerpetualMarket {
+    function unlock(
+        address user,
+        address asset,
+        uint256 amount
+    ) external onlyPerpetualMarket {
         MarginAccount storage account = marginAccounts[user][asset];
-        require(amount <= account.lockedAmount, "MarginManager: unlock exceeds locked");
+        require(
+            amount <= account.lockedAmount,
+            "MarginManager: unlock exceeds locked"
+        );
 
         account.lockedAmount -= amount;
         emit MarginUnlocked(user, asset, amount);
@@ -249,7 +295,11 @@ contract MarginManager is UUPSUpgradeable, OwnableUpgradeable, ReentrancyGuard {
     /// @param asset  保证金资产
     /// @param amount 扣除数量
     /// @return actual 实际扣除数量
-    function deduct(address user, address asset, uint256 amount) external onlyPerpetualMarket returns (uint256 actual) {
+    function deduct(
+        address user,
+        address asset,
+        uint256 amount
+    ) external onlyPerpetualMarket returns (uint256 actual) {
         MarginAccount storage account = marginAccounts[user][asset];
         actual = amount > account.balance ? account.balance : amount;
 
@@ -263,20 +313,30 @@ contract MarginManager is UUPSUpgradeable, OwnableUpgradeable, ReentrancyGuard {
     /// @param user   用户地址
     /// @param asset  保证金资产
     /// @param amount 增加数量
-    function credit(address user, address asset, uint256 amount) external onlyPerpetualMarket {
+    function credit(
+        address user,
+        address asset,
+        uint256 amount
+    ) external onlyPerpetualMarket {
         marginAccounts[user][asset].balance += amount;
     }
 
     // ============ 保险基金 ============
 
     /// @notice 存入保险基金 (清算罚金)
-    function depositToInsuranceFund(address asset, uint256 amount) external onlyPerpetualMarket {
+    function depositToInsuranceFund(
+        address asset,
+        uint256 amount
+    ) external onlyPerpetualMarket {
         insuranceFund[asset] += amount;
         emit InsuranceFundDeposited(asset, amount);
     }
 
     /// @notice 从保险基金提取 (弥补坏账)
-    function withdrawFromInsuranceFund(address asset, uint256 amount) external onlyPerpetualMarket returns (uint256 actual) {
+    function withdrawFromInsuranceFund(
+        address asset,
+        uint256 amount
+    ) external onlyPerpetualMarket returns (uint256 actual) {
         actual = amount > insuranceFund[asset] ? insuranceFund[asset] : amount;
         insuranceFund[asset] -= actual;
         emit InsuranceFundWithdrawn(asset, actual);
@@ -288,14 +348,19 @@ contract MarginManager is UUPSUpgradeable, OwnableUpgradeable, ReentrancyGuard {
     /// @param user  用户地址
     /// @param asset 保证金资产
     /// @return valueUSD 折扣后 USD 价值 (8位精度)
-    function getMarginValueUSD(address user, address asset) external view returns (uint256 valueUSD) {
+    function getMarginValueUSD(
+        address user,
+        address asset
+    ) external view returns (uint256 valueUSD) {
         MarginAccount memory account = marginAccounts[user][asset];
         if (account.balance == 0) return 0;
 
         MarginAssetConfig memory config = marginAssets[asset];
 
         // 获取资产价格
-        address priceAsset = config.underlyingAsset != address(0) ? config.underlyingAsset : asset;
+        address priceAsset = config.underlyingAsset != address(0)
+            ? config.underlyingAsset
+            : asset;
         uint256 price = priceOracle.getPrice(priceAsset);
 
         // 计算原始 USD 价值
@@ -308,14 +373,18 @@ contract MarginManager is UUPSUpgradeable, OwnableUpgradeable, ReentrancyGuard {
     /// @notice 获取用户在所有保证金资产上的总 USD 价值
     /// @param user 用户地址
     /// @return totalValueUSD 总 USD 价值 (8位精度)
-    function getTotalMarginValueUSD(address user) external view returns (uint256 totalValueUSD) {
+    function getTotalMarginValueUSD(
+        address user
+    ) external view returns (uint256 totalValueUSD) {
         address[] memory assets = userMarginAssets[user];
         for (uint256 i = 0; i < assets.length; i++) {
             MarginAccount memory account = marginAccounts[user][assets[i]];
             if (account.balance == 0) continue;
 
             MarginAssetConfig memory config = marginAssets[assets[i]];
-            address priceAsset = config.underlyingAsset != address(0) ? config.underlyingAsset : assets[i];
+            address priceAsset = config.underlyingAsset != address(0)
+                ? config.underlyingAsset
+                : assets[i];
             uint256 price = priceOracle.getPrice(priceAsset);
 
             uint256 value = (account.balance * price) / PRECISION;
@@ -328,18 +397,28 @@ contract MarginManager is UUPSUpgradeable, OwnableUpgradeable, ReentrancyGuard {
     /// @param user  用户地址
     /// @param asset 保证金资产
     /// @return available 可用保证金
-    function getAvailableMargin(address user, address asset) external view returns (uint256 available) {
+    function getAvailableMargin(
+        address user,
+        address asset
+    ) external view returns (uint256 available) {
         MarginAccount memory account = marginAccounts[user][asset];
-        available = account.balance > account.lockedAmount ? account.balance - account.lockedAmount : 0;
+        available = account.balance > account.lockedAmount
+            ? account.balance - account.lockedAmount
+            : 0;
     }
 
     /// @notice 获取用户保证金账户详情
-    function getMarginAccount(address user, address asset) external view returns (MarginAccount memory) {
+    function getMarginAccount(
+        address user,
+        address asset
+    ) external view returns (MarginAccount memory) {
         return marginAccounts[user][asset];
     }
 
     /// @notice 获取用户所有保证金资产列表
-    function getUserMarginAssets(address user) external view returns (address[] memory) {
+    function getUserMarginAssets(
+        address user
+    ) external view returns (address[] memory) {
         return userMarginAssets[user];
     }
 
@@ -349,7 +428,9 @@ contract MarginManager is UUPSUpgradeable, OwnableUpgradeable, ReentrancyGuard {
     }
 
     /// @notice 获取保险基金余额
-    function getInsuranceFundBalance(address asset) external view returns (uint256) {
+    function getInsuranceFundBalance(
+        address asset
+    ) external view returns (uint256) {
         return insuranceFund[asset];
     }
 

@@ -100,6 +100,17 @@ interface IReyOptions {
         uint256 collateral
     ) external returns (uint256 optionId);
 
+    /// @notice 买入已承保的期权 (匹配卖方挂单)
+    /// @dev 买方支付权利金, 合约将 buyer 字段填入 msg.sender
+    /// @param optionId 目标期权 ID (由 writeOption 创建, buyer == address(0))
+    /// @return premium 实际支付的权利金
+    function fillOption(uint256 optionId) external returns (uint256 premium);
+
+    /// @notice 卖方撤销未成交的期权挂单
+    /// @dev 仅允许 buyer == address(0) 的挂单撤销, 退还保证金
+    /// @param optionId 目标期权 ID
+    function cancelOption(uint256 optionId) external;
+
     /// @notice 行权 (仅到期时可行权, 欧式期权)
     /// @param optionId 期权合约 ID
     /// @return payout  行权收益

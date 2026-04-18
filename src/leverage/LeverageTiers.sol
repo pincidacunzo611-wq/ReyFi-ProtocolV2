@@ -30,21 +30,21 @@ contract LeverageTiers is UUPSUpgradeable, OwnableUpgradeable {
     // ============ 枚举 ============
 
     enum Tier {
-        Bronze,   // 0 veREY
-        Silver,   // 1,000 veREY
-        Gold,     // 10,000 veREY
-        Diamond   // 100,000 veREY
+        Bronze, // 0 veREY
+        Silver, // 1,000 veREY
+        Gold, // 10,000 veREY
+        Diamond // 100,000 veREY
     }
 
     // ============ 数据结构 ============
 
     /// @notice 等级配置
     struct TierConfig {
-        uint256 minVeREY;           // 最低 veREY 要求
-        uint256 maxLeverage;        // 最大杠杆 (1e18 精度, 如 2e18 = 2x)
-        uint256 gracePeriod;        // 清算宽限期 (秒)
-        uint256 penaltyDiscount;    // 清算罚金折扣 (基点, 如 2000 = 20% 减免)
-        bool hasPriorityLiquidation;// 是否有优先清算权
+        uint256 minVeREY; // 最低 veREY 要求
+        uint256 maxLeverage; // 最大杠杆 (1e18 精度, 如 2e18 = 2x)
+        uint256 gracePeriod; // 清算宽限期 (秒)
+        uint256 penaltyDiscount; // 清算罚金折扣 (基点, 如 2000 = 20% 减免)
+        bool hasPriorityLiquidation; // 是否有优先清算权
     }
 
     // ============ 状态变量 ============
@@ -57,7 +57,11 @@ contract LeverageTiers is UUPSUpgradeable, OwnableUpgradeable {
 
     // ============ 事件 ============
 
-    event TierConfigUpdated(Tier indexed tier, uint256 maxLeverage, uint256 gracePeriod);
+    event TierConfigUpdated(
+        Tier indexed tier,
+        uint256 maxLeverage,
+        uint256 gracePeriod
+    );
 
     // ============ 存储间隙 ============
     uint256[50] private __gap;
@@ -81,33 +85,33 @@ contract LeverageTiers is UUPSUpgradeable, OwnableUpgradeable {
         // 初始化默认等级配置
         tierConfigs[Tier.Bronze] = TierConfig({
             minVeREY: 0,
-            maxLeverage: 2e18,      // 2x
-            gracePeriod: 0,          // 无宽限
-            penaltyDiscount: 0,      // 无折扣
+            maxLeverage: 2e18, // 2x
+            gracePeriod: 0, // 无宽限
+            penaltyDiscount: 0, // 无折扣
             hasPriorityLiquidation: false
         });
 
         tierConfigs[Tier.Silver] = TierConfig({
             minVeREY: 1_000e18,
-            maxLeverage: 5e18,      // 5x
+            maxLeverage: 5e18, // 5x
             gracePeriod: 1 hours,
-            penaltyDiscount: 500,    // 5% 减免
+            penaltyDiscount: 500, // 5% 减免
             hasPriorityLiquidation: false
         });
 
         tierConfigs[Tier.Gold] = TierConfig({
             minVeREY: 10_000e18,
-            maxLeverage: 10e18,     // 10x
+            maxLeverage: 10e18, // 10x
             gracePeriod: 3 hours,
-            penaltyDiscount: 1000,   // 10% 减免
+            penaltyDiscount: 1000, // 10% 减免
             hasPriorityLiquidation: false
         });
 
         tierConfigs[Tier.Diamond] = TierConfig({
             minVeREY: 100_000e18,
-            maxLeverage: 20e18,     // 20x
+            maxLeverage: 20e18, // 20x
             gracePeriod: 6 hours,
-            penaltyDiscount: 2000,   // 20% 减免
+            penaltyDiscount: 2000, // 20% 减免
             hasPriorityLiquidation: true
         });
     }
@@ -121,8 +125,8 @@ contract LeverageTiers is UUPSUpgradeable, OwnableUpgradeable {
         uint256 balance = veREY.balanceOf(user);
 
         if (balance >= tierConfigs[Tier.Diamond].minVeREY) return Tier.Diamond;
-        if (balance >= tierConfigs[Tier.Gold].minVeREY)    return Tier.Gold;
-        if (balance >= tierConfigs[Tier.Silver].minVeREY)  return Tier.Silver;
+        if (balance >= tierConfigs[Tier.Gold].minVeREY) return Tier.Gold;
+        if (balance >= tierConfigs[Tier.Silver].minVeREY) return Tier.Silver;
         return Tier.Bronze;
     }
 
@@ -161,7 +165,9 @@ contract LeverageTiers is UUPSUpgradeable, OwnableUpgradeable {
     /// @notice 获取完整等级配置
     /// @param _tier 等级
     /// @return config 配置
-    function getTierConfig(Tier _tier) external view returns (TierConfig memory) {
+    function getTierConfig(
+        Tier _tier
+    ) external view returns (TierConfig memory) {
         return tierConfigs[_tier];
     }
 
@@ -169,7 +175,10 @@ contract LeverageTiers is UUPSUpgradeable, OwnableUpgradeable {
     /// @param user     用户地址
     /// @param leverage 请求的杠杆 (1e18 精度)
     /// @return allowed 是否允许
-    function isLeverageAllowed(address user, uint256 leverage) external view returns (bool) {
+    function isLeverageAllowed(
+        address user,
+        uint256 leverage
+    ) external view returns (bool) {
         Tier userTier = getUserTier(user);
         return leverage <= tierConfigs[userTier].maxLeverage;
     }
@@ -185,8 +194,10 @@ contract LeverageTiers is UUPSUpgradeable, OwnableUpgradeable {
         uint256 _penaltyDiscount,
         bool _hasPriorityLiquidation
     ) external onlyOwner {
-        require(_maxLeverage >= 1e18 && _maxLeverage <= 50e18,
-                "LeverageTiers: leverage out of range");
+        require(
+            _maxLeverage >= 1e18 && _maxLeverage <= 50e18,
+            "LeverageTiers: leverage out of range"
+        );
         require(_penaltyDiscount <= 5000, "LeverageTiers: discount too high");
 
         tierConfigs[_tier] = TierConfig({

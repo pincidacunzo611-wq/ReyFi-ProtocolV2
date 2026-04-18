@@ -6,6 +6,7 @@ import "@openzeppelin/contracts-upgradeable/access/OwnableUpgradeable.sol";
 import "@openzeppelin/contracts/utils/ReentrancyGuard.sol";
 
 import {IVeREY} from "../interfaces/IVeREY.sol";
+import {ILiquidityMining} from "../interfaces/ILiquidityMining.sol";
 
 /// @title GaugeController - 量表控制器
 /// @notice veREY 持有者投票决定各流动性池的 REY 挖矿奖励分配
@@ -83,6 +84,17 @@ contract GaugeController is UUPSUpgradeable, OwnableUpgradeable, ReentrancyGuard
     /// @notice 所有 Gauge 投票权重总和
     uint256 public totalVotes;
 
+    // --- 投票者追踪 (用于 updateWeights) ---
+
+    /// @notice 所有投过票的用户列表
+    address[] public voters;
+
+    /// @notice 用户 → 是否已在 voters 列表中
+    mapping(address => bool) public isVoter;
+
+    /// @notice 用户 → 上次记录的 veREY 余额 (用于检测变化)
+    mapping(address => uint256) public lastRecordedVeREY;
+
     // --- 历史记录 ---
 
     /// @notice epoch → Gauge → 确定的最终权重 (基点)
@@ -90,6 +102,17 @@ contract GaugeController is UUPSUpgradeable, OwnableUpgradeable, ReentrancyGuard
 
     /// @notice epoch → 总排放量
     mapping(uint256 => uint256) public epochEmission;
+
+    // --- LiquidityMining 集成 (权重推送) ---
+
+    /// @notice LiquidityMining 合约引用
+    ILiquidityMining public liquidityMining;
+
+    /// @notice Gauge 地址 → LiquidityMining 池 ID
+    mapping(address => uint256) public gaugePoolId;
+
+    /// @notice Gauge 地址 → 是否已设置池 ID 映射
+    mapping(address => bool) public gaugePoolIdSet;
 
     // ============ 事件 ============
 
@@ -103,8 +126,13 @@ contract GaugeController is UUPSUpgradeable, OwnableUpgradeable, ReentrancyGuard
         uint256 veREYAmount
     );
     event VoteReset(address indexed voter);
+    event WeightsUpdated(address indexed user, uint256 oldVeREY, uint256 newVeREY);
+    event AllWeightsUpdated(uint256 usersUpdated, uint256 newTotalVotes);
     event EpochAdvanced(uint256 indexed epoch, uint256 totalVotes, uint256 emission);
     event WeeklyEmissionUpdated(uint256 oldEmission, uint256 newEmission);
+    event WeightsApplied(uint256 indexed epoch, uint256 gaugesUpdated);
+    event LiquidityMiningUpdated(address oldLM, address newLM);
+    event GaugePoolIdSet(address indexed gauge, uint256 pid);
 
     // ============ 升级预留存储空间 ============
     uint256[50] private __gap;
@@ -207,6 +235,10 @@ contract GaugeController is UUPSUpgradeable, OwnableUpgradeable, ReentrancyGuard
         gaugeVotes[gauge] += newVotes;
         totalVotes += newVotes;
 
+        // 追踪投票者
+        _trackVoter(msg.sender);
+        lastRecordedVeREY[msg.sender] = veREYBalance;
+
         emit VoteAllocated(msg.sender, gauge, weight, newVotes);
     }
 
@@ -244,6 +276,10 @@ contract GaugeController is UUPSUpgradeable, OwnableUpgradeable, ReentrancyGuard
         }
 
         userTotalWeight[msg.sender] = totalWeight;
+
+        // 追踪投票者
+        _trackVoter(msg.sender);
+        lastRecordedVeREY[msg.sender] = veREYBalance;
     }
 
     /// @notice 重置用户的所有投票
@@ -266,6 +302,93 @@ contract GaugeController is UUPSUpgradeable, OwnableUpgradeable, ReentrancyGuard
             }
         }
         userTotalWeight[user] = 0;
+        lastRecordedVeREY[user] = 0;
+    }
+
+    /// @dev 内部: 将用户加入 voters 列表 (如果尚未加入)
+    function _trackVoter(address user) internal {
+        if (!isVoter[user]) {
+            voters.push(user);
+            isVoter[user] = true;
+        }
+    }
+
+    // ============ 权重更新 (veREY 衰减同步) ============
+
+    /// @notice 更新单个用户的投票权重
+    /// @dev 当用户的 veREY 余额因时间衰减而变化时，
+    ///      需要调用此函数同步 gaugeVotes 和 totalVotes
+    ///      任何人均可调用 (无权限限制，保证透明性)
+    /// @param user 需要更新的用户地址
+    function updateUserWeight(address user) public {
+        uint256 currentVeREY = veREY.balanceOf(user);
+        uint256 oldVeREY = lastRecordedVeREY[user];
+
+        // 如果 veREY 余额没有变化则跳过
+        if (currentVeREY == oldVeREY) return;
+
+        uint256 gaugeCount_ = gauges.length;
+        for (uint256 i = 0; i < gaugeCount_; i++) {
+            uint256 w = userGaugeWeight[user][gauges[i]];
+            if (w == 0) continue;
+
+            // 扣除旧投票贡献
+            uint256 oldVotes = (oldVeREY * w) / BASIS_POINTS;
+            gaugeVotes[gauges[i]] -= oldVotes;
+            totalVotes -= oldVotes;
+
+            // 添加新投票贡献
+            uint256 newVotes = (currentVeREY * w) / BASIS_POINTS;
+            gaugeVotes[gauges[i]] += newVotes;
+            totalVotes += newVotes;
+        }
+
+        lastRecordedVeREY[user] = currentVeREY;
+
+        // 如果 veREY 归零且无权重分配，可清除权重追踪
+        if (currentVeREY == 0 && userTotalWeight[user] > 0) {
+            _resetUserVotes(user, 0); // veREY 已为 0，oldVotes 计算为 0，仅清除 mapping
+            // 需要手动清除 userTotalWeight 和 gaugeWeight (已在上面扣除了投票)
+            for (uint256 i = 0; i < gaugeCount_; i++) {
+                userGaugeWeight[user][gauges[i]] = 0;
+            }
+            userTotalWeight[user] = 0;
+        }
+
+        emit WeightsUpdated(user, oldVeREY, currentVeREY);
+    }
+
+    /// @notice 批量更新多个用户的投票权重
+    /// @param users 需要更新的用户地址列表
+    function updateWeights(address[] calldata users) external {
+        for (uint256 i = 0; i < users.length; i++) {
+            updateUserWeight(users[i]);
+        }
+    }
+
+    /// @notice 更新所有已注册投票者的权重
+    /// @dev 在推进 Epoch 前调用以确保权重准确反映当前 veREY 余额
+    ///      ⚠️ Gas 消耗大: 仅在投票者数量可控时调用
+    function updateAllWeights() external {
+        uint256 voterCount = voters.length;
+        uint256 updated = 0;
+
+        for (uint256 i = 0; i < voterCount; i++) {
+            uint256 oldVeREY = lastRecordedVeREY[voters[i]];
+            uint256 currentVeREY = veREY.balanceOf(voters[i]);
+
+            if (currentVeREY != oldVeREY) {
+                updateUserWeight(voters[i]);
+                updated++;
+            }
+        }
+
+        emit AllWeightsUpdated(updated, totalVotes);
+    }
+
+    /// @notice 获取投票者总数
+    function voterCount() external view returns (uint256) {
+        return voters.length;
     }
 
     // ============ Epoch 推进 ============
@@ -298,6 +421,11 @@ contract GaugeController is UUPSUpgradeable, OwnableUpgradeable, ReentrancyGuard
         // 推进 epoch
         currentEpoch++;
         epochStartTime = block.timestamp;
+
+        // 自动将投票权重推送到 LiquidityMining
+        if (address(liquidityMining) != address(0)) {
+            _applyWeights(currentEpoch - 1);
+        }
     }
 
     // ============ 查询操作 ============
@@ -361,6 +489,73 @@ contract GaugeController is UUPSUpgradeable, OwnableUpgradeable, ReentrancyGuard
         uint256 oldEmission = weeklyEmission;
         weeklyEmission = _emission;
         emit WeeklyEmissionUpdated(oldEmission, _emission);
+    }
+
+    /// @notice 设置 LiquidityMining 合约地址
+    /// @param _liquidityMining LiquidityMining 合约地址
+    function setLiquidityMining(address _liquidityMining) external onlyOwner {
+        address old = address(liquidityMining);
+        liquidityMining = ILiquidityMining(_liquidityMining);
+        emit LiquidityMiningUpdated(old, _liquidityMining);
+    }
+
+    /// @notice 绑定 Gauge 地址与 LiquidityMining 池 ID 的映射
+    /// @param gauge Gauge 地址 (通常是 LP Token / Pool 地址)
+    /// @param pid   LiquidityMining 中对应的池 ID
+    function setGaugePoolId(address gauge, uint256 pid) external onlyOwner {
+        require(isGauge[gauge], "GaugeController: gauge not registered");
+        gaugePoolId[gauge] = pid;
+        gaugePoolIdSet[gauge] = true;
+        emit GaugePoolIdSet(gauge, pid);
+    }
+
+    /// @notice 批量绑定 Gauge → Pool ID 映射
+    /// @param _gauges Gauge 地址列表
+    /// @param pids    对应的池 ID 列表
+    function setGaugePoolIdBatch(
+        address[] calldata _gauges,
+        uint256[] calldata pids
+    ) external onlyOwner {
+        require(_gauges.length == pids.length, "GaugeController: array mismatch");
+        for (uint256 i = 0; i < _gauges.length; i++) {
+            require(isGauge[_gauges[i]], "GaugeController: gauge not registered");
+            gaugePoolId[_gauges[i]] = pids[i];
+            gaugePoolIdSet[_gauges[i]] = true;
+            emit GaugePoolIdSet(_gauges[i], pids[i]);
+        }
+    }
+
+    // ============ 权重推送 ============
+
+    /// @notice 手动将指定 epoch 的投票权重推送到 LiquidityMining
+    /// @dev 通常由 advanceEpoch() 自动调用，也可手动触发
+    /// @param epoch 要应用的 epoch 编号
+    function applyWeights(uint256 epoch) external {
+        require(address(liquidityMining) != address(0), "GaugeController: LM not set");
+        require(epoch < currentEpoch, "GaugeController: epoch not finalized");
+        _applyWeights(epoch);
+    }
+
+    /// @dev 内部: 将 epoch 权重写入 LiquidityMining 的 allocPoint
+    function _applyWeights(uint256 epoch) internal {
+        uint256 gaugeLen = gauges.length;
+        uint256 updated = 0;
+
+        for (uint256 i = 0; i < gaugeLen; i++) {
+            address gauge = gauges[i];
+
+            // 跳过未绑定池 ID 的 Gauge (可能是未来的 Lending/Vault 池)
+            if (!gaugePoolIdSet[gauge]) continue;
+
+            uint256 pid = gaugePoolId[gauge];
+            uint256 weight = epochGaugeWeights[epoch][gauge];
+            // weight 是基点 (0-10000)，直接作为 allocPoint
+
+            liquidityMining.setPoolAllocPoint(pid, weight);
+            updated++;
+        }
+
+        emit WeightsApplied(epoch, updated);
     }
 
     // ============ 升级授权 ============

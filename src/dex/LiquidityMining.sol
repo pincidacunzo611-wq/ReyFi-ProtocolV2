@@ -63,12 +63,28 @@ contract LiquidityMining is UUPSUpgradeable, OwnableUpgradeable, ReentrancyGuard
     /// @notice LP Token → 池ID 映射（防止重复添加）
     mapping(address => bool) public lpTokenAdded;
 
+    /// @notice GaugeController 合约地址 (有权修改 allocPoint)
+    address public gaugeController;
+
     // ============ 事件 ============
     event PoolAdded(uint256 indexed pid, address lpToken, uint256 allocPoint);
+    event PoolAllocPointUpdated(uint256 indexed pid, uint256 oldAllocPoint, uint256 newAllocPoint);
     event Staked(address indexed user, uint256 indexed pid, uint256 amount);
     event Unstaked(address indexed user, uint256 indexed pid, uint256 amount);
     event RewardClaimed(address indexed user, uint256 indexed pid, uint256 amount);
     event RewardRateUpdated(uint256 newRate);
+    event GaugeControllerUpdated(address oldController, address newController);
+
+    // ============ 修饰符 ============
+
+    /// @notice 仅 Owner 或 GaugeController 可调用
+    modifier onlyAuthorized() {
+        require(
+            msg.sender == owner() || msg.sender == gaugeController,
+            "LiquidityMining: NOT_AUTHORIZED"
+        );
+        _;
+    }
 
     // ============ 存储间隙 ============
     uint256[50] private __gap;
@@ -113,10 +129,30 @@ contract LiquidityMining is UUPSUpgradeable, OwnableUpgradeable, ReentrancyGuard
     }
 
     /// @notice 更新池的分配权重
-    function setPoolAllocPoint(uint256 _pid, uint256 _allocPoint) external onlyOwner {
+    /// @dev Owner 或 GaugeController 均可调用
+    ///      GaugeController 在 advanceEpoch() 时自动推送投票权重
+    function setPoolAllocPoint(uint256 _pid, uint256 _allocPoint) external onlyAuthorized {
         _updatePool(_pid);
-        totalAllocPoint = totalAllocPoint - poolInfo[_pid].allocPoint + _allocPoint;
+        uint256 oldAllocPoint = poolInfo[_pid].allocPoint;
+        totalAllocPoint = totalAllocPoint - oldAllocPoint + _allocPoint;
         poolInfo[_pid].allocPoint = _allocPoint;
+        emit PoolAllocPointUpdated(_pid, oldAllocPoint, _allocPoint);
+    }
+
+    /// @notice 设置 GaugeController 合约地址
+    /// @param _gaugeController GaugeController 合约地址 (可设为 address(0) 取消授权)
+    function setGaugeController(address _gaugeController) external onlyOwner {
+        address old = gaugeController;
+        gaugeController = _gaugeController;
+        emit GaugeControllerUpdated(old, _gaugeController);
+    }
+
+    /// @notice 获取指定池的 LP Token 地址
+    /// @param _pid 池 ID
+    /// @return LP Token 地址
+    function getPoolLpToken(uint256 _pid) external view returns (address) {
+        require(_pid < poolInfo.length, "LiquidityMining: INVALID_PID");
+        return poolInfo[_pid].lpToken;
     }
 
     /// @notice 更新全局奖励速率

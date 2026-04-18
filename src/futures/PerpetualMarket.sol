@@ -38,7 +38,12 @@ import "./MarginManager.sol";
 ///   ReyOptions   → 组合产品
 ///   veREY        → 杠杆上限 + 清算宽限期
 ///   清算罚金     → 保险基金
-contract PerpetualMarket is IReyFutures, UUPSUpgradeable, OwnableUpgradeable, ReentrancyGuard {
+contract PerpetualMarket is
+    IReyFutures,
+    UUPSUpgradeable,
+    OwnableUpgradeable,
+    ReentrancyGuard
+{
     using SafeERC20 for IERC20;
 
     // ============ 常量 ============
@@ -101,7 +106,11 @@ contract PerpetualMarket is IReyFutures, UUPSUpgradeable, OwnableUpgradeable, Re
         uint256 margin,
         uint256 leverage
     );
-    event PositionClosed(uint256 indexed positionId, address indexed trader, int256 pnl);
+    event PositionClosed(
+        uint256 indexed positionId,
+        address indexed trader,
+        int256 pnl
+    );
     event PositionLiquidated(
         uint256 indexed positionId,
         address indexed trader,
@@ -111,9 +120,16 @@ contract PerpetualMarket is IReyFutures, UUPSUpgradeable, OwnableUpgradeable, Re
     );
     event MarginAdded(uint256 indexed positionId, uint256 amount);
     event MarginRemoved(uint256 indexed positionId, uint256 amount);
-    event FundingRateSettled(address indexed market, int256 rate, int256 accFunding);
+    event FundingRateSettled(
+        address indexed market,
+        int256 rate,
+        int256 accFunding
+    );
     event MarketCreated(address indexed baseAsset, address indexed quoteAsset);
-    event FundingRateModelUpdated(address indexed oldModel, address indexed newModel);
+    event FundingRateModelUpdated(
+        address indexed oldModel,
+        address indexed newModel
+    );
 
     // ============ 存储间隙 ============
     uint256[50] private __gap;
@@ -139,10 +155,13 @@ contract PerpetualMarket is IReyFutures, UUPSUpgradeable, OwnableUpgradeable, Re
         __Ownable_init(_owner);
 
         require(
-            _fundingRateModel != address(0) && _marginManager != address(0) &&
-            _priceOracle != address(0) && _reySwap != address(0) &&
-            _veREY != address(0) && _riskEngine != address(0) &&
-            _feeCollector != address(0),
+            _fundingRateModel != address(0) &&
+                _marginManager != address(0) &&
+                _priceOracle != address(0) &&
+                _reySwap != address(0) &&
+                _veREY != address(0) &&
+                _riskEngine != address(0) &&
+                _feeCollector != address(0),
             "PerpetualMarket: zero address"
         );
 
@@ -171,9 +190,15 @@ contract PerpetualMarket is IReyFutures, UUPSUpgradeable, OwnableUpgradeable, Re
         uint256 maxLeverage,
         uint256 maintenanceMarginRate
     ) external onlyOwner {
-        require(baseAsset != address(0) && quoteAsset != address(0), "PerpetualMarket: zero address");
+        require(
+            baseAsset != address(0) && quoteAsset != address(0),
+            "PerpetualMarket: zero address"
+        );
         require(!markets[baseAsset].isActive, "PerpetualMarket: market exists");
-        require(maxLeverage > 0 && maxLeverage <= 20, "PerpetualMarket: invalid leverage");
+        require(
+            maxLeverage > 0 && maxLeverage <= 20,
+            "PerpetualMarket: invalid leverage"
+        );
         require(maintenanceMarginRate > 0, "PerpetualMarket: zero MM rate");
 
         uint256 indexPrice = priceOracle.getPrice(baseAsset);
@@ -227,18 +252,31 @@ contract PerpetualMarket is IReyFutures, UUPSUpgradeable, OwnableUpgradeable, Re
         // 1. 验证
         Market storage mkt = markets[market];
         require(mkt.isActive, "PerpetualMarket: market not active");
-        require(!riskEngine.isModulePaused(address(this)), "PerpetualMarket: paused");
+        require(
+            !riskEngine.isModulePaused(address(this)),
+            "PerpetualMarket: paused"
+        );
         require(marginAmount > 0 && size > 0, "PerpetualMarket: zero value");
 
         // 2. 检查 veREY 杠杆等级
         uint256 veREYBal = veREY.balanceOf(msg.sender);
         uint256 maxLev = riskEngine.getLeverageTier(veREYBal);
         uint256 leverageMultiplier = leverage / PRECISION;
-        require(leverageMultiplier <= maxLev, "PerpetualMarket: leverage exceeds veREY tier");
-        require(leverageMultiplier <= mkt.maxLeverage, "PerpetualMarket: leverage exceeds market limit");
+        require(
+            leverageMultiplier <= maxLev,
+            "PerpetualMarket: leverage exceeds veREY tier"
+        );
+        require(
+            leverageMultiplier <= mkt.maxLeverage,
+            "PerpetualMarket: leverage exceeds market limit"
+        );
 
         // 3. 收取保证金 (PerpetualMarket 直接持有, 简化资金流)
-        IERC20(marginAsset).safeTransferFrom(msg.sender, address(this), marginAmount);
+        IERC20(marginAsset).safeTransferFrom(
+            msg.sender,
+            address(this),
+            marginAmount
+        );
 
         // 4. 获取入场价格 (标记价格)
         _updateIndexPrice(market);
@@ -281,8 +319,14 @@ contract PerpetualMarket is IReyFutures, UUPSUpgradeable, OwnableUpgradeable, Re
         _updateMarkPrice(market);
 
         emit PositionOpened(
-            positionId, msg.sender, market, side,
-            size, entryPrice, marginAmount, leverage
+            positionId,
+            msg.sender,
+            market,
+            side,
+            size,
+            entryPrice,
+            marginAmount,
+            leverage
         );
     }
 
@@ -294,7 +338,9 @@ contract PerpetualMarket is IReyFutures, UUPSUpgradeable, OwnableUpgradeable, Re
     ///   4. 收取交易手续费
     ///   5. 解锁保证金 + 盈亏结算
     ///   6. 更新市场数据
-    function closePosition(uint256 positionId) external override nonReentrant returns (int256 pnl) {
+    function closePosition(
+        uint256 positionId
+    ) external override nonReentrant returns (int256 pnl) {
         FuturesPosition storage pos = positions[positionId];
         require(pos.status == PositionStatus.Open, "PerpetualMarket: not open");
         require(pos.trader == msg.sender, "PerpetualMarket: not trader");
@@ -310,7 +356,12 @@ contract PerpetualMarket is IReyFutures, UUPSUpgradeable, OwnableUpgradeable, Re
         int256 fundingCost = _calculateFundingCost(pos, mkt);
 
         // 3. 计算盈亏
-        int256 rawPnL = _calculatePnL(pos.side, pos.size, pos.entryPrice, exitPrice);
+        int256 rawPnL = _calculatePnL(
+            pos.side,
+            pos.size,
+            pos.entryPrice,
+            exitPrice
+        );
         pnl = rawPnL - fundingCost;
 
         // 4. 交易手续费
@@ -325,20 +376,30 @@ contract PerpetualMarket is IReyFutures, UUPSUpgradeable, OwnableUpgradeable, Re
         int256 finalMargin = int256(pos.margin) + pnl - int256(tradingFee);
         if (finalMargin > 0) {
             // 退还保证金 + 盈利
-            IERC20(pos.marginAsset).safeTransfer(msg.sender, uint256(finalMargin));
+            IERC20(pos.marginAsset).safeTransfer(
+                msg.sender,
+                uint256(finalMargin)
+            );
         }
         // 如果 finalMargin <= 0, 用户损失全部保证金
 
         // 手续费转入
-        if (tradingFee > 0 && IERC20(pos.marginAsset).balanceOf(address(this)) >= tradingFee) {
+        if (
+            tradingFee > 0 &&
+            IERC20(pos.marginAsset).balanceOf(address(this)) >= tradingFee
+        ) {
             IERC20(pos.marginAsset).safeTransfer(feeCollector, tradingFee);
         }
 
         // 6. 更新未平仓量
         if (pos.side == Side.Long) {
-            mkt.longOpenInterest = mkt.longOpenInterest > pos.size ? mkt.longOpenInterest - pos.size : 0;
+            mkt.longOpenInterest = mkt.longOpenInterest > pos.size
+                ? mkt.longOpenInterest - pos.size
+                : 0;
         } else {
-            mkt.shortOpenInterest = mkt.shortOpenInterest > pos.size ? mkt.shortOpenInterest - pos.size : 0;
+            mkt.shortOpenInterest = mkt.shortOpenInterest > pos.size
+                ? mkt.shortOpenInterest - pos.size
+                : 0;
         }
 
         _updateMarkPrice(pos.market);
@@ -347,30 +408,47 @@ contract PerpetualMarket is IReyFutures, UUPSUpgradeable, OwnableUpgradeable, Re
     }
 
     /// @inheritdoc IReyFutures
-    function addMargin(uint256 positionId, uint256 amount) external override nonReentrant {
+    function addMargin(
+        uint256 positionId,
+        uint256 amount
+    ) external override nonReentrant {
         FuturesPosition storage pos = positions[positionId];
         require(pos.status == PositionStatus.Open, "PerpetualMarket: not open");
         require(pos.trader == msg.sender, "PerpetualMarket: not trader");
         require(amount > 0, "PerpetualMarket: zero amount");
 
-        IERC20(pos.marginAsset).safeTransferFrom(msg.sender, address(this), amount);
+        IERC20(pos.marginAsset).safeTransferFrom(
+            msg.sender,
+            address(this),
+            amount
+        );
         pos.margin += amount;
 
         emit MarginAdded(positionId, amount);
     }
 
     /// @inheritdoc IReyFutures
-    function removeMargin(uint256 positionId, uint256 amount) external override nonReentrant {
+    function removeMargin(
+        uint256 positionId,
+        uint256 amount
+    ) external override nonReentrant {
         FuturesPosition storage pos = positions[positionId];
         require(pos.status == PositionStatus.Open, "PerpetualMarket: not open");
         require(pos.trader == msg.sender, "PerpetualMarket: not trader");
-        require(amount > 0 && amount < pos.margin, "PerpetualMarket: invalid amount");
+        require(
+            amount > 0 && amount < pos.margin,
+            "PerpetualMarket: invalid amount"
+        );
 
         // 确保减少后不低于维持保证金
         Market memory mkt = markets[pos.market];
         uint256 notionalValue = (pos.size * mkt.markPrice) / PRECISION;
-        uint256 minMargin = (notionalValue * mkt.maintenanceMarginRate) / BASIS_POINTS;
-        require(pos.margin - amount >= minMargin, "PerpetualMarket: below maintenance margin");
+        uint256 minMargin = (notionalValue * mkt.maintenanceMarginRate) /
+            BASIS_POINTS;
+        require(
+            pos.margin - amount >= minMargin,
+            "PerpetualMarket: below maintenance margin"
+        );
 
         pos.margin -= amount;
         IERC20(pos.marginAsset).safeTransfer(msg.sender, amount);
@@ -388,7 +466,8 @@ contract PerpetualMarket is IReyFutures, UUPSUpgradeable, OwnableUpgradeable, Re
         Market storage mkt = markets[market];
         require(mkt.isActive, "PerpetualMarket: market not active");
 
-        (bool shouldSettle, uint256 periods) = fundingRateModel.shouldSettleFunding(mkt.lastFundingTime);
+        (bool shouldSettle, uint256 periods) = fundingRateModel
+            .shouldSettleFunding(mkt.lastFundingTime);
         require(shouldSettle, "PerpetualMarket: too early");
 
         // 更新指数价格
@@ -396,7 +475,10 @@ contract PerpetualMarket is IReyFutures, UUPSUpgradeable, OwnableUpgradeable, Re
         _updateMarkPrice(market);
 
         // 计算资金费率
-        int256 rate = fundingRateModel.calculateFundingRate(mkt.markPrice, mkt.indexPrice);
+        int256 rate = fundingRateModel.calculateFundingRate(
+            mkt.markPrice,
+            mkt.indexPrice
+        );
 
         // 累计更新 (支持多周期补偿)
         mkt.fundingRate = rate;
@@ -433,12 +515,18 @@ contract PerpetualMarket is IReyFutures, UUPSUpgradeable, OwnableUpgradeable, Re
         }
 
         // 计算清算
-        int256 rawPnL = _calculatePnL(pos.side, pos.size, pos.entryPrice, mkt.markPrice);
+        int256 rawPnL = _calculatePnL(
+            pos.side,
+            pos.size,
+            pos.entryPrice,
+            mkt.markPrice
+        );
         int256 fundingCost = _calculateFundingCost(pos, mkt);
 
         uint256 notionalValue = (pos.size * mkt.markPrice) / PRECISION;
         uint256 penalty = (notionalValue * LIQUIDATION_PENALTY) / BASIS_POINTS;
-        uint256 liquidatorReward = (penalty * LIQUIDATOR_REWARD_RATE) / BASIS_POINTS;
+        uint256 liquidatorReward = (penalty * LIQUIDATOR_REWARD_RATE) /
+            BASIS_POINTS;
         uint256 insurancePortion = penalty - liquidatorReward;
 
         // 更新头寸状态
@@ -446,52 +534,82 @@ contract PerpetualMarket is IReyFutures, UUPSUpgradeable, OwnableUpgradeable, Re
         pos.realisedPnL = rawPnL - fundingCost - int256(penalty);
 
         // 支付清算者奖励
-        if (liquidatorReward > 0 && IERC20(pos.marginAsset).balanceOf(address(this)) >= liquidatorReward) {
+        if (
+            liquidatorReward > 0 &&
+            IERC20(pos.marginAsset).balanceOf(address(this)) >= liquidatorReward
+        ) {
             IERC20(pos.marginAsset).safeTransfer(msg.sender, liquidatorReward);
         }
 
         // 保险基金
         if (insurancePortion > 0) {
-            marginManager.depositToInsuranceFund(pos.marginAsset, insurancePortion);
+            marginManager.depositToInsuranceFund(
+                pos.marginAsset,
+                insurancePortion
+            );
         }
 
         // 剩余保证金退还用户
-        int256 remaining = int256(pos.margin) + rawPnL - fundingCost - int256(penalty);
+        int256 remaining = int256(pos.margin) +
+            rawPnL -
+            fundingCost -
+            int256(penalty);
         if (remaining > 0) {
-            IERC20(pos.marginAsset).safeTransfer(pos.trader, uint256(remaining));
+            IERC20(pos.marginAsset).safeTransfer(
+                pos.trader,
+                uint256(remaining)
+            );
         }
 
         // 更新未平仓量
         if (pos.side == Side.Long) {
-            mkt.longOpenInterest = mkt.longOpenInterest > pos.size ? mkt.longOpenInterest - pos.size : 0;
+            mkt.longOpenInterest = mkt.longOpenInterest > pos.size
+                ? mkt.longOpenInterest - pos.size
+                : 0;
         } else {
-            mkt.shortOpenInterest = mkt.shortOpenInterest > pos.size ? mkt.shortOpenInterest - pos.size : 0;
+            mkt.shortOpenInterest = mkt.shortOpenInterest > pos.size
+                ? mkt.shortOpenInterest - pos.size
+                : 0;
         }
 
         _updateMarkPrice(pos.market);
 
-        emit PositionLiquidated(positionId, pos.trader, msg.sender, penalty, liquidatorReward);
+        emit PositionLiquidated(
+            positionId,
+            pos.trader,
+            msg.sender,
+            penalty,
+            liquidatorReward
+        );
     }
 
     // ============ 查询 ============
 
     /// @inheritdoc IReyFutures
-    function getPosition(uint256 positionId) external view override returns (FuturesPosition memory) {
+    function getPosition(
+        uint256 positionId
+    ) external view override returns (FuturesPosition memory) {
         return positions[positionId];
     }
 
     /// @inheritdoc IReyFutures
-    function getUserPositions(address user) external view override returns (uint256[] memory) {
+    function getUserPositions(
+        address user
+    ) external view override returns (uint256[] memory) {
         return userPositions[user];
     }
 
     /// @inheritdoc IReyFutures
-    function getMarket(address baseAsset) external view override returns (Market memory) {
+    function getMarket(
+        address baseAsset
+    ) external view override returns (Market memory) {
         return markets[baseAsset];
     }
 
     /// @inheritdoc IReyFutures
-    function getUnrealisedPnL(uint256 positionId) external view override returns (int256) {
+    function getUnrealisedPnL(
+        uint256 positionId
+    ) external view override returns (int256) {
         FuturesPosition memory pos = positions[positionId];
         if (pos.status != PositionStatus.Open) return pos.realisedPnL;
 
@@ -500,12 +618,19 @@ contract PerpetualMarket is IReyFutures, UUPSUpgradeable, OwnableUpgradeable, Re
     }
 
     /// @inheritdoc IReyFutures
-    function getMarginRatio(uint256 positionId) external view override returns (uint256) {
+    function getMarginRatio(
+        uint256 positionId
+    ) external view override returns (uint256) {
         FuturesPosition memory pos = positions[positionId];
         if (pos.status != PositionStatus.Open) return 0;
 
         Market memory mkt = markets[pos.market];
-        int256 pnl = _calculatePnL(pos.side, pos.size, pos.entryPrice, mkt.markPrice);
+        int256 pnl = _calculatePnL(
+            pos.side,
+            pos.size,
+            pos.entryPrice,
+            mkt.markPrice
+        );
         int256 effectiveMargin = int256(pos.margin) + pnl;
 
         if (effectiveMargin <= 0) return 0;
@@ -517,7 +642,9 @@ contract PerpetualMarket is IReyFutures, UUPSUpgradeable, OwnableUpgradeable, Re
     }
 
     /// @inheritdoc IReyFutures
-    function isLiquidatable(uint256 positionId) external view override returns (bool) {
+    function isLiquidatable(
+        uint256 positionId
+    ) external view override returns (bool) {
         FuturesPosition memory pos = positions[positionId];
         if (pos.status != PositionStatus.Open) return false;
         Market memory mkt = markets[pos.market];
@@ -571,10 +698,14 @@ contract PerpetualMarket is IReyFutures, UUPSUpgradeable, OwnableUpgradeable, Re
 
         if (side == Side.Long) {
             // 多头: (exit - entry) / entry × size
-            pnl = (int256(exitPrice) - int256(entryPrice)) * int256(size) / int256(entryPrice);
+            pnl =
+                ((int256(exitPrice) - int256(entryPrice)) * int256(size)) /
+                int256(entryPrice);
         } else {
             // 空头: (entry - exit) / entry × size
-            pnl = (int256(entryPrice) - int256(exitPrice)) * int256(size) / int256(entryPrice);
+            pnl =
+                ((int256(entryPrice) - int256(exitPrice)) * int256(size)) /
+                int256(entryPrice);
         }
     }
 
@@ -583,12 +714,13 @@ contract PerpetualMarket is IReyFutures, UUPSUpgradeable, OwnableUpgradeable, Re
         FuturesPosition memory pos,
         Market memory mkt
     ) internal view returns (int256) {
-        return fundingRateModel.calculatePositionFunding(
-            pos.size,
-            pos.side == Side.Long,
-            mkt.accFundingPerSize,
-            pos.accFundingPerSize
-        );
+        return
+            fundingRateModel.calculatePositionFunding(
+                pos.size,
+                pos.side == Side.Long,
+                mkt.accFundingPerSize,
+                pos.accFundingPerSize
+            );
     }
 
     /// @dev 检查头寸是否可被清算
@@ -596,13 +728,19 @@ contract PerpetualMarket is IReyFutures, UUPSUpgradeable, OwnableUpgradeable, Re
         FuturesPosition memory pos,
         Market memory mkt
     ) internal pure returns (bool) {
-        int256 pnl = _calculatePnL(pos.side, pos.size, pos.entryPrice, mkt.markPrice);
+        int256 pnl = _calculatePnL(
+            pos.side,
+            pos.size,
+            pos.entryPrice,
+            mkt.markPrice
+        );
         int256 effectiveMargin = int256(pos.margin) + pnl;
 
         if (effectiveMargin <= 0) return true;
 
         uint256 notionalValue = (pos.size * mkt.markPrice) / PRECISION;
-        uint256 maintenanceMargin = (notionalValue * mkt.maintenanceMarginRate) / BASIS_POINTS;
+        uint256 maintenanceMargin = (notionalValue *
+            mkt.maintenanceMarginRate) / BASIS_POINTS;
 
         return uint256(effectiveMargin) < maintenanceMargin;
     }

@@ -49,20 +49,20 @@ contract ReyAccountManager is UUPSUpgradeable, OwnableUpgradeable {
 
     /// @notice 子账户信息
     struct SubAccount {
-        string label;           // 标签 (如 "稳健账户")
-        address account;        // 子账户地址 (proxy)
-        uint256 maxBorrowUSD;   // 最大借款限额 (USD, 8 位精度)
-        uint256 maxLeverage;    // 最大杠杆倍数 (1e18 精度)
-        bool isActive;          // 是否激活
-        uint256 createdAt;      // 创建时间
+        string label; // 标签 (如 "稳健账户")
+        address account; // 子账户地址 (proxy)
+        uint256 maxBorrowUSD; // 最大借款限额 (USD, 8 位精度)
+        uint256 maxLeverage; // 最大杠杆倍数 (1e18 精度)
+        bool isActive; // 是否激活
+        uint256 createdAt; // 创建时间
     }
 
     /// @notice Permit 签名数据 (简化版, 非 Uniswap Permit2)
     struct PermitSingle {
-        address token;          // 代币地址
-        uint256 amount;         // 授权数量
-        uint256 deadline;       // 签名过期时间
-        uint256 nonce;          // 防重放 nonce
+        address token; // 代币地址
+        uint256 amount; // 授权数量
+        uint256 deadline; // 签名过期时间
+        uint256 nonce; // 防重放 nonce
     }
 
     // ============ 状态变量 ============
@@ -94,11 +94,23 @@ contract ReyAccountManager is UUPSUpgradeable, OwnableUpgradeable {
 
     event AllApproved(address indexed user, address indexed token);
     event AllRevoked(address indexed user, address indexed token);
-    event SubAccountCreated(address indexed user, address subAccount, string label);
-    event SubAccountLimitsSet(address indexed subAccount, uint256 maxBorrowUSD, uint256 maxLeverage);
+    event SubAccountCreated(
+        address indexed user,
+        address subAccount,
+        string label
+    );
+    event SubAccountLimitsSet(
+        address indexed subAccount,
+        uint256 maxBorrowUSD,
+        uint256 maxLeverage
+    );
     event CoreModuleAdded(address indexed module);
     event CoreModuleRemoved(address indexed module);
-    event PermitExecuted(address indexed user, address indexed token, uint256 amount);
+    event PermitExecuted(
+        address indexed user,
+        address indexed token,
+        uint256 amount
+    );
 
     // ============ 存储间隙 ============
     uint256[50] private __gap;
@@ -124,7 +136,9 @@ contract ReyAccountManager is UUPSUpgradeable, OwnableUpgradeable {
         __Ownable_init(_owner);
 
         require(
-            _lendingPool != address(0) && _factory != address(0) && _veREY != address(0),
+            _lendingPool != address(0) &&
+                _factory != address(0) &&
+                _veREY != address(0),
             "ReyAccountManager: ZERO_ADDRESS"
         );
 
@@ -212,9 +226,15 @@ contract ReyAccountManager is UUPSUpgradeable, OwnableUpgradeable {
     /// @notice 选择性授权: 仅授权指定模块
     /// @param token   代币地址
     /// @param modules 要授权的模块地址数组
-    function approveModules(address token, address[] calldata modules) external {
+    function approveModules(
+        address token,
+        address[] calldata modules
+    ) external {
         for (uint256 i = 0; i < modules.length; i++) {
-            require(isCoreModule[modules[i]], "ReyAccountManager: NOT_CORE_MODULE");
+            require(
+                isCoreModule[modules[i]],
+                "ReyAccountManager: NOT_CORE_MODULE"
+            );
             IERC20(token).forceApprove(modules[i], type(uint256).max);
         }
     }
@@ -253,32 +273,52 @@ contract ReyAccountManager is UUPSUpgradeable, OwnableUpgradeable {
         bytes calldata routerCallData
     ) external {
         // 1. 验证 deadline
-        require(permit.deadline >= block.timestamp, "ReyAccountManager: PERMIT_EXPIRED");
+        require(
+            permit.deadline >= block.timestamp,
+            "ReyAccountManager: PERMIT_EXPIRED"
+        );
 
         // 2. 验证 nonce (防重放)
-        require(permit.nonce == nonces[msg.sender], "ReyAccountManager: INVALID_NONCE");
+        require(
+            permit.nonce == nonces[msg.sender],
+            "ReyAccountManager: INVALID_NONCE"
+        );
         nonces[msg.sender]++;
 
         // 3. 验证签名 (简化: 仅验证签名长度, 实际应使用 ecrecover + EIP-712)
         require(signature.length == 65, "ReyAccountManager: INVALID_SIGNATURE");
 
         // 4. 恢复签名者 (简化实现)
-        bytes32 hash = keccak256(abi.encodePacked(
-            permit.token, permit.amount, permit.deadline, permit.nonce, msg.sender
-        ));
-        bytes32 ethSignedHash = keccak256(abi.encodePacked("\x19Ethereum Signed Message:\n32", hash));
+        bytes32 hash = keccak256(
+            abi.encodePacked(
+                permit.token,
+                permit.amount,
+                permit.deadline,
+                permit.nonce,
+                msg.sender
+            )
+        );
+        bytes32 ethSignedHash = keccak256(
+            abi.encodePacked("\x19Ethereum Signed Message:\n32", hash)
+        );
         address signer = _recoverSigner(ethSignedHash, signature);
         require(signer == msg.sender, "ReyAccountManager: SIGNER_MISMATCH");
 
         // 5. 执行代币转入 (从用户到 target)
         if (permit.amount > 0) {
-            IERC20(permit.token).safeTransferFrom(msg.sender, target, permit.amount);
+            IERC20(permit.token).safeTransferFrom(
+                msg.sender,
+                target,
+                permit.amount
+            );
         }
 
         // 6. 执行 Router 操作
         if (routerCallData.length > 0) {
             require(target != address(0), "ReyAccountManager: ZERO_TARGET");
-            (bool success, bytes memory returnData) = target.call(routerCallData);
+            (bool success, bytes memory returnData) = target.call(
+                routerCallData
+            );
             if (!success) {
                 if (returnData.length > 0) {
                     assembly {
@@ -310,22 +350,34 @@ contract ReyAccountManager is UUPSUpgradeable, OwnableUpgradeable {
         string calldata label
     ) external returns (address subAccount) {
         // 使用 CREATE2 风格的地址计算 (确定性)
-        bytes32 salt = keccak256(abi.encodePacked(msg.sender, label, subAccountCount[msg.sender]));
-        subAccount = address(uint160(uint256(keccak256(abi.encodePacked(
-            bytes1(0xff),
-            address(this),
-            salt,
-            keccak256(abi.encodePacked(msg.sender))
-        )))));
+        bytes32 salt = keccak256(
+            abi.encodePacked(msg.sender, label, subAccountCount[msg.sender])
+        );
+        subAccount = address(
+            uint160(
+                uint256(
+                    keccak256(
+                        abi.encodePacked(
+                            bytes1(0xff),
+                            address(this),
+                            salt,
+                            keccak256(abi.encodePacked(msg.sender))
+                        )
+                    )
+                )
+            )
+        );
 
-        userSubAccounts[msg.sender].push(SubAccount({
-            label: label,
-            account: subAccount,
-            maxBorrowUSD: 0,
-            maxLeverage: 1e18,  // 默认 1x (无杠杆)
-            isActive: true,
-            createdAt: block.timestamp
-        }));
+        userSubAccounts[msg.sender].push(
+            SubAccount({
+                label: label,
+                account: subAccount,
+                maxBorrowUSD: 0,
+                maxLeverage: 1e18, // 默认 1x (无杠杆)
+                isActive: true,
+                createdAt: block.timestamp
+            })
+        );
 
         subAccountCount[msg.sender]++;
 
@@ -341,8 +393,10 @@ contract ReyAccountManager is UUPSUpgradeable, OwnableUpgradeable {
         uint256 maxBorrowUSD,
         uint256 maxLeverage
     ) external {
-        require(subAccountIndex < userSubAccounts[msg.sender].length,
-            "ReyAccountManager: INVALID_INDEX");
+        require(
+            subAccountIndex < userSubAccounts[msg.sender].length,
+            "ReyAccountManager: INVALID_INDEX"
+        );
 
         SubAccount storage sub = userSubAccounts[msg.sender][subAccountIndex];
         require(sub.isActive, "ReyAccountManager: INACTIVE");
@@ -356,15 +410,19 @@ contract ReyAccountManager is UUPSUpgradeable, OwnableUpgradeable {
     /// @notice 停用子账户
     /// @param subAccountIndex 子账户索引
     function deactivateSubAccount(uint256 subAccountIndex) external {
-        require(subAccountIndex < userSubAccounts[msg.sender].length,
-            "ReyAccountManager: INVALID_INDEX");
+        require(
+            subAccountIndex < userSubAccounts[msg.sender].length,
+            "ReyAccountManager: INVALID_INDEX"
+        );
         userSubAccounts[msg.sender][subAccountIndex].isActive = false;
     }
 
     /// @notice 获取用户所有子账户
     /// @param user 用户地址
     /// @return 子账户列表
-    function getSubAccounts(address user) external view returns (SubAccount[] memory) {
+    function getSubAccounts(
+        address user
+    ) external view returns (SubAccount[] memory) {
         return userSubAccounts[user];
     }
 
@@ -385,7 +443,9 @@ contract ReyAccountManager is UUPSUpgradeable, OwnableUpgradeable {
         SubAccount storage sub = userSubAccounts[user][subAccountIndex];
         if (!sub.isActive) return false;
 
-        withinLimits = (borrowUSD <= sub.maxBorrowUSD) && (leverage <= sub.maxLeverage);
+        withinLimits =
+            (borrowUSD <= sub.maxBorrowUSD) &&
+            (leverage <= sub.maxLeverage);
     }
 
     // ════════════════════════════════════════════════════════════════
@@ -407,7 +467,10 @@ contract ReyAccountManager is UUPSUpgradeable, OwnableUpgradeable {
     // ════════════════════════════════════════════════════════════════
 
     /// @dev 从签名中恢复签名者地址
-    function _recoverSigner(bytes32 hash, bytes calldata signature) internal pure returns (address) {
+    function _recoverSigner(
+        bytes32 hash,
+        bytes calldata signature
+    ) internal pure returns (address) {
         bytes32 r;
         bytes32 s;
         uint8 v;

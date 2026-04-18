@@ -78,17 +78,20 @@ contract FundingRate {
         }
 
         // imbalance = (longOI - shortOI) / totalOI, 以 int256 计算
-        int256 imbalance = (int256(longOpenInterest) - int256(shortOpenInterest)) * int256(PRECISION)
-            / int256(totalOI);
+        int256 imbalance = ((int256(longOpenInterest) -
+            int256(shortOpenInterest)) * int256(PRECISION)) / int256(totalOI);
 
         // markPrice = indexPrice × (1 + imbalance × IMBALANCE_FACTOR / PRECISION)
-        int256 adjustment = (imbalance * int256(IMBALANCE_FACTOR)) / int256(PRECISION);
+        int256 adjustment = (imbalance * int256(IMBALANCE_FACTOR)) /
+            int256(PRECISION);
 
         // 限制调整幅度不超过 ±5%
-        int256 maxAdj = int256(indexPrice) * 5 / 100;
+        int256 maxAdj = (int256(indexPrice) * 5) / 100;
         adjustment = _clamp(adjustment, -maxAdj, maxAdj);
 
-        int256 result = int256(indexPrice) + (int256(indexPrice) * adjustment) / int256(PRECISION);
+        int256 result = int256(indexPrice) +
+            (int256(indexPrice) * adjustment) /
+            int256(PRECISION);
         require(result > 0, "FundingRate: negative mark price");
         markPrice = uint256(result);
     }
@@ -133,7 +136,9 @@ contract FundingRate {
     /// @notice 计算年化资金费率 (用于展示)
     /// @param currentRate 当前 8 小时资金费率 (1e18 精度)
     /// @return annualRate 年化资金费率
-    function annualizedRate(int256 currentRate) external pure returns (int256 annualRate) {
+    function annualizedRate(
+        int256 currentRate
+    ) external pure returns (int256 annualRate) {
         // 每天 3 次结算 × 365 天
         annualRate = currentRate * 3 * 365;
     }
@@ -141,7 +146,11 @@ contract FundingRate {
     // ============ 内部函数 ============
 
     /// @dev clamp 函数: 将值限制在 [min, max] 范围内
-    function _clamp(int256 value, int256 minVal, int256 maxVal) internal pure returns (int256) {
+    function _clamp(
+        int256 value,
+        int256 minVal,
+        int256 maxVal
+    ) internal pure returns (int256) {
         if (value < minVal) return minVal;
         if (value > maxVal) return maxVal;
         return value;
